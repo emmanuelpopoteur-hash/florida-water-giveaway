@@ -17,7 +17,7 @@ export async function handleVipAdmin(request,db,{actor}={}){
  const bytes=new Uint8Array(size);let offset=0;for(const c of chunks){bytes.set(c,offset);offset+=c.length;}
  let input;try{input=JSON.parse(new TextDecoder().decode(bytes));}catch{return reply({error:'Invalid JSON'},400);}
  if(!input||typeof input!=='object'||Array.isArray(input))return reply({error:'Invalid body'},400);
- const security={authorizeAdmin:async()=>actor,verifyCustomer:createCustomerVerifier(db)};
+ const security={authorizeAdmin:async()=>actor,verifyCustomer:(...args)=>createCustomerVerifier(db)(...args)};
  const validId=v=>typeof v==='string'&&v.length>0&&v.length<=128;
  if(url.pathname==='/api/vip/admin/members'){
  if(Object.keys(input).some(k=>!['customerId','householdAuthorizationId','locale'].includes(k))||!validId(input.customerId)||(input.householdAuthorizationId!=null&&!validId(input.householdAuthorizationId))||(input.locale!=null&&!['es','en'].includes(input.locale)))return reply({error:'Invalid fields'},400);
