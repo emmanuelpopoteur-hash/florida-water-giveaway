@@ -1,0 +1,14 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import worker from './crm-worker-candidate.mjs';
+const origin='https://crm.example.test';
+const env={DB:{},CRM_ALLOWED_EMAILS:'owner@example.test',VIP_ADMIN_ENABLED:'true'};
+const ctx=email=>({access:{getIdentity:async()=>({email})}});
+const call=(path,e=env,c=ctx('owner@example.test'),options={})=>worker.fetch(new Request(origin+path,options),e,c);
+test('anonymous denied',async()=>assert.equal((await call('/vip-admin',env,{})).status,403));
+test('unlisted identity denied',async()=>assert.equal((await call('/vip-admin',env,ctx('other@example.test'))).status,403));
+test('disabled flag denied',async()=>assert.equal((await call('/vip-admin',{...env,VIP_ADMIN_ENABLED:'false'})).status,403));
+test('cross origin mutation denied',async()=>assert.equal((await call('/api/vip/admin/invite',env,ctx('owner@example.test'),{method:'POST',headers:{origin:'https://other.example.test'}})).status,403));
+test('authorized page available',async()=>{const r=await call('/vip-admin');assert.equal(r.status,200);assert.match(await r.text(),/Legacy VIP Rewards/);assert.match(r.headers.get('cache-control'),/no-store/);});
+test('anonymous assets denied',async()=>assert.equal((await call('/assets/vip-admin.js',env,{})).status,403));
+test('invalid member rejected',async()=>assert.equal((await call('/api/vip/admin/invite',env,ctx('owner@example.test'),{method:'POST',headers:{origin,'content-type':'application/json'},body:'{"memberId":"bad"}'})).status,400));
