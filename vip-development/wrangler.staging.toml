@@ -1,0 +1,17 @@
+name = "legacy-water-vip-stage"
+main = "worker.mjs"
+compatibility_date = "2026-10-29"
+workers_dev = false
+preview_urls = false
+
+[vars]
+VIP_ENABLED = "false"
+
+[[d1_databases]]
+binding = "VIP_DB"
+database_name = "legacy-water-crm-staging"
+database_id = "2b9db4b8-bdcc-4919-9e96-5f7a3355252f"
+
+# No routes or custom domains.
+# Rate limiter and approved origin intentionally absent until verified.
+# Never substitute a production database in this configuration.
