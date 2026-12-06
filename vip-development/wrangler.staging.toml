@@ -13,5 +13,10 @@ database_name = "legacy-water-crm-staging"
 database_id = "2b9db4b8-bdcc-4919-9e96-5f7a3355252f"
 
 # No routes or custom domains.
-# Rate limiter and approved origin intentionally absent until verified.
+# Approved origin intentionally absent until verified.
 # Never substitute a production database in this configuration.
+
+[[ratelimits]]
+name = "VIP_RATE_LIMIT"
+namespace_id = "20261206018"
+simple = { limit = 20, period = 60 }
