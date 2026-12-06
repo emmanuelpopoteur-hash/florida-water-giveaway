@@ -8,13 +8,14 @@ export async function activateMember(db, invitation, password) {
  if(!candidate) return null;
  const hash=await hashPassword(password);
  const t=Math.floor(Date.now()/1000);
- // A single guarded UPDATE activates the member. Concurrent attempts
- // cannot overwrite an active member's password.
- const result=await db.prepare("UPDATE vip_members SET password_hash=?,status='active' WHERE id=? AND status='invited' AND EXISTS (SELECT 1 FROM vip_invites WHERE token_hash=? AND member_id=vip_members.id AND used_at IS NULL AND revoked_at IS NULL AND expires_at>?)").bind(hash,candidate.member_id,digest,t).run();
- if(result.meta.changes!==1) return null;
- // Active status already prevents replay, even if this bookkeeping fails.
- await db.prepare("UPDATE vip_invites SET used_at=? WHERE token_hash=? AND used_at IS NULL").bind(t,digest).run();
- return {activated:true};
+ // D1 batch executes both statements in one transaction.
+ const results=await db.batch([
+  db.prepare("UPDATE vip_members SET password_hash=?,status='active' WHERE id=? AND status='invited' AND EXISTS (SELECT 1 FROM vip_invites WHERE token_hash=? AND member_id=vip_members.id AND used_at IS NULL AND revoked_at IS NULL AND expires_at>?)").bind(hash,candidate.member_id,digest,t),
+  db.prepare("UPDATE vip_invites SET used_at=? WHERE token_hash=? AND member_id=? AND used_at IS NULL AND revoked_at IS NULL AND changes()=1").bind(t,digest,candidate.member_id)
+ ]);
+ if(results[0].meta.changes!==1)return null;
+ if(results[1].meta.changes!==1)throw new Error('Activation invariant failed');
+ return {activated:true,memberId:candidate.member_id};
 }
 export async function issueSession(db,memberId) {
  // Internal only: caller must first verify credentials.
