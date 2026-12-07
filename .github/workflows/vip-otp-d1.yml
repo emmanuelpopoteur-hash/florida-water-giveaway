@@ -1,0 +1,41 @@
+name: VIP OTP local D1 probe
+on:
+  push:
+    branches: [feature/vip-rewards]
+    paths: ['.github/workflows/vip-otp-d1.yml']
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Probe native D1 schema and email OTP
+        working-directory: ${{ runner.temp }}
+        run: |
+          mkdir vip-d1 && cd vip-d1
+          npm init -y
+          npm install --save-exact --ignore-scripts better-auth@1.7.29 miniflare@4
+          cat > probe.mjs <<'EOF'
+          import assert from 'node:assert/strict';
+          import { randomBytes } from 'node:crypto';
+          import { Miniflare } from 'miniflare';
+          import { betterAuth } from 'better-auth';
+          import { emailOTP } from 'better-auth/plugins';
+          const mf = new Miniflare({modules:true,script:'export default {fetch(){return new Response("local")}}',d1Databases:['DB']});
+          try {
+            const db = await mf.getD1Database('DB');
+            assert.equal((await db.prepare('SELECT 1 AS ok').first()).ok,1);
+            let deliveries=0;
+            const auth=betterAuth({database:db,secret:randomBytes(32).toString('hex'),baseURL:'http://localhost:3000',plugins:[emailOTP({disableSignUp:true,otpLength:6,expiresIn:300,async sendVerificationOTP(){deliveries++}})]});
+            const ctx=await auth.$context;
+            assert.equal(typeof ctx.adapter.findOne,'function');
+            assert.equal(typeof auth.api.sendVerificationOTP,'function');
+            assert.equal(deliveries,0);
+            console.log('Local D1 and OTP adapter initialization PASS');
+          } finally {await mf.dispose()}
+          EOF
+          node probe.mjs
