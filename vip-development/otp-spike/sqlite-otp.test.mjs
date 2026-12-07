@@ -128,3 +128,33 @@ test('session identity isolation and logout invalidate session cookie',async()=>
   assert.equal((await (await call('get-session',undefined,cookies[1])).json()).user.email,emails[1]);
  } finally {db.close();}
 });
+
+test('administrative membership suspension denies existing sessions and preserves history',async()=>{
+ const db=new DatabaseSync(':memory:');
+ try {
+  const deliveries=new Map();
+  const options={database:db,baseURL:'http://localhost:3000',secret:'synthetic-test-only-secret-not-for-production-123456789',emailAndPassword:{enabled:false},plugins:[emailOTP({disableSignUp:true,otpLength:6,expiresIn:300,allowedAttempts:3,async sendVerificationOTP({email,otp}){deliveries.set(email,otp);}})]};
+  await (await getMigrations(options)).runMigrations();
+  const auth=betterAuth(options);
+  const ctx=await auth.$context;
+  db.exec("CREATE TABLE lab_members(user_id TEXT PRIMARY KEY,status TEXT NOT NULL); CREATE TABLE lab_rewards(user_id TEXT,amount INTEGER)");
+  const email='suspend@example.invalid';
+  const user=await ctx.internalAdapter.createUser({email,name:'Synthetic member',emailVerified:true});
+  db.prepare("INSERT INTO lab_members VALUES (?,'active')").run(user.id);
+  db.prepare("INSERT INTO lab_rewards VALUES (?,35000)").run(user.id);
+  const call=(path,body)=>auth.handler(new Request('http://localhost:3000/api/auth/'+path,{method:'POST',headers:{'content-type':'application/json',origin:'http://localhost:3000'},body:JSON.stringify(body)}));
+  await call('email-otp/send-verification-otp',{email,type:'sign-in'});
+  const login=await call('sign-in/email-otp',{email,otp:deliveries.get(email)});
+  assert.equal(login.status,200);
+  const cookie=login.headers.get('set-cookie')?.split(';')[0];
+  assert.ok(cookie);
+  const access=async()=>{
+   const session=await auth.api.getSession({headers:new Headers({cookie})});
+   return !!session && db.prepare("SELECT status FROM lab_members WHERE user_id=?").get(session.user.id)?.status==='active';
+  };
+  assert.equal(await access(),true);
+  db.prepare("UPDATE lab_members SET status='disabled' WHERE user_id=?").run(user.id);
+  assert.equal(await access(),false);
+  assert.equal(db.prepare("SELECT amount FROM lab_rewards WHERE user_id=?").get(user.id).amount,35000);
+ } finally {db.close();}
+});
