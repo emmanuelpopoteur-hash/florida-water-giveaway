@@ -26,4 +26,6 @@ jobs:
           npm install --save-exact --ignore-scripts better-auth@1.7.29
           npm audit --omit=dev --audit-level=high
           cp "$GITHUB_WORKSPACE/vip-development/otp-spike/sqlite-otp.test.mjs" .
-          node --test sqlite-otp.test.mjs
+          cp "$GITHUB_WORKSPACE/vip-development/otp-spike/email-delivery.mjs" .
+          cp "$GITHUB_WORKSPACE/vip-development/otp-spike/email-delivery.test.mjs" .
+          node --test sqlite-otp.test.mjs email-delivery.test.mjs
