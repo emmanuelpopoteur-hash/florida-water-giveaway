@@ -66,3 +66,34 @@ test('concurrent consumption permits exactly one successful login',()=>fixture(a
  assert.equal(results.filter(r=>r.status===200).length,1);
  assert.equal(results.filter(r=>r.status>=400).length,1);
 }));
+
+test('integrated OTP email adapter with synthetic transport and session',async()=>{
+ const db=new DatabaseSync(':memory:');
+ try {
+  const {createEmailDelivery}=await import('./email-delivery.mjs');
+  const email='pilot@example.invalid';
+  const messages=[];
+  const deliver=createEmailDelivery({enabled:true,apiKey:'synthetic-not-a-key',from:'test@example.invalid',fetcher:async(url,request)=>{
+   assert.equal(url,'https://api.resend.com/emails');
+   messages.push(JSON.parse(request.body));
+   return {ok:true};
+  }});
+  const options={database:db,baseURL:'http://localhost:3000',secret:'synthetic-test-only-secret-not-for-production-123456789',emailAndPassword:{enabled:false},plugins:[emailOTP({disableSignUp:true,otpLength:6,expiresIn:300,allowedAttempts:3,sendVerificationOTP:deliver})]};
+  await (await getMigrations(options)).runMigrations();
+  const auth=betterAuth(options);
+  const ctx=await auth.$context;
+  await ctx.internalAdapter.createUser({email,name:'Synthetic pilot',emailVerified:true});
+  const call=(path,body)=>auth.handler(new Request('http://localhost:3000/api/auth/'+path,{method:'POST',headers:{'content-type':'application/json',origin:'http://localhost:3000'},body:JSON.stringify(body)}));
+  await call('email-otp/send-verification-otp',{email:'unknown@example.invalid',type:'sign-in'});
+  assert.equal(messages.length,0);
+  assert.equal((await call('email-otp/send-verification-otp',{email,type:'sign-in'})).status,200);
+  assert.equal(messages.length,1);
+  assert.deepEqual(messages[0].to,[email]);
+  const otp=messages[0].text.match(/\b\d{6}\b/)?.[0];
+  assert.ok(otp);
+  const result=await call('sign-in/email-otp',{email,otp});
+  assert.equal(result.status,200);
+  assert.ok(result.headers.get('set-cookie'));
+  assert.ok((await call('sign-in/email-otp',{email,otp})).status>=400);
+ } finally {db.close();}
+});
