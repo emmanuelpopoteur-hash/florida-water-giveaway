@@ -23,7 +23,7 @@ jobs:
           mkdir vip-otp-spike
           cd vip-otp-spike
           npm init -y
-          npm install --save-exact --ignore-scripts better-auth@1.7.29 miniflare@4
+          npm install --save-exact --ignore-scripts better-auth@1.7.29 miniflare@4.20250508.2
           npm audit --omit=dev --audit-level=high
           cp "$GITHUB_WORKSPACE/vip-development/otp-spike/email-otp.test.mjs" .
           node --test email-otp.test.mjs
