@@ -26,3 +26,43 @@ test('local SQLite (not D1): approved synthetic identity, OTP login and replay r
  assert.ok(replay.status>=400);
  } finally {db.close();}
 });
+
+async function fixture(run, expiresIn=300) {
+ const db=new DatabaseSync(':memory:');
+ try {
+  const email='pilot@example.invalid';
+  const deliveries=[];
+  const options={database:db,baseURL:'http://localhost:3000',secret:'synthetic-test-only-secret-not-for-production-123456789',emailAndPassword:{enabled:false},plugins:[emailOTP({disableSignUp:true,otpLength:6,expiresIn,allowedAttempts:3,async sendVerificationOTP({email,otp}){deliveries.push({email,otp});}})]};
+  await (await getMigrations(options)).runMigrations();
+  const auth=betterAuth(options);
+  const ctx=await auth.$context;
+  await ctx.internalAdapter.createUser({email,name:'Synthetic pilot',emailVerified:true});
+  const call=(path,body)=>auth.handler(new Request('http://localhost:3000/api/auth/'+path,{method:'POST',headers:{'content-type':'application/json',origin:'http://localhost:3000'},body:JSON.stringify(body)}));
+  const send=(recipient=email)=>call('email-otp/send-verification-otp',{email:recipient,type:'sign-in'});
+  const login=(otp,recipient=email)=>call('sign-in/email-otp',{email:recipient,otp});
+  await run({send,login,deliveries,email});
+ } finally {db.close();}
+}
+test('unknown identity receives no sign-in OTP',()=>fixture(async ({send,deliveries})=>{
+ await send('unknown@example.invalid');
+ assert.equal(deliveries.length,0);
+}));
+test('wrong OTP is rejected and attempt limit invalidates correct OTP',()=>fixture(async ({send,login,deliveries})=>{
+ assert.equal((await send()).status,200);
+ const otp=deliveries.at(-1).otp;
+ const wrong=otp==='000000'?'111111':'000000';
+ for(let i=0;i<3;i++) assert.ok((await login(wrong)).status>=400);
+ assert.ok((await login(otp)).status>=400);
+}));
+test('expired OTP is rejected',()=>fixture(async ({send,login,deliveries})=>{
+ assert.equal((await send()).status,200);
+ await new Promise(resolve=>setTimeout(resolve,2200));
+ assert.ok((await login(deliveries.at(-1).otp)).status>=400);
+},1));
+test('concurrent consumption permits exactly one successful login',()=>fixture(async ({send,login,deliveries})=>{
+ assert.equal((await send()).status,200);
+ const otp=deliveries.at(-1).otp;
+ const results=await Promise.all([login(otp),login(otp)]);
+ assert.equal(results.filter(r=>r.status===200).length,1);
+ assert.equal(results.filter(r=>r.status>=400).length,1);
+}));
