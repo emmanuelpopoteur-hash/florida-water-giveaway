@@ -1,25 +1,29 @@
-name: VIP OTP dependency smoke test
+name: VIP OTP integration test
 on:
   push:
     branches: [feature/vip-rewards]
-    paths: ['.github/workflows/vip-otp-spike.yml']
+    paths: ['.github/workflows/vip-otp-spike.yml', 'vip-development/otp-spike/**']
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
-  smoke:
+  integration:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 8
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Install pinned candidate in disposable directory
+      - name: Install and test in disposable directory
         working-directory: ${{ runner.temp }}
         run: |
           mkdir vip-otp-spike
           cd vip-otp-spike
           npm init -y
-          npm install --save-exact --ignore-scripts better-auth@1.7.29
+          npm install --save-exact --ignore-scripts better-auth@1.7.29 miniflare@4
           npm audit --omit=dev --audit-level=high
-          node --input-type=module -e 'import { betterAuth } from "better-auth"; import { emailOTP, phoneNumber } from "better-auth/plugins"; if (![betterAuth,emailOTP,phoneNumber].every(x=>typeof x === "function")) process.exit(1); console.log("Dependency imports PASS")'
+          cp "$GITHUB_WORKSPACE/vip-development/otp-spike/email-otp.test.mjs" .
+          node --test email-otp.test.mjs
