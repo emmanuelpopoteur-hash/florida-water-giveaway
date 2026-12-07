@@ -1,0 +1,19 @@
+name: VIP Payouts Tests
+on:
+  push:
+    branches: [feature/vip-rewards]
+    paths:
+      - 'vip-development/payouts/**'
+      - '.github/workflows/vip-payouts-tests.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test vip-development/payouts/*.test.mjs
