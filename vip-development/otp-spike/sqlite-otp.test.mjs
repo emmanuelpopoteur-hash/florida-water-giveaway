@@ -97,3 +97,34 @@ test('integrated OTP email adapter with synthetic transport and session',async()
   assert.ok((await call('sign-in/email-otp',{email,otp})).status>=400);
  } finally {db.close();}
 });
+
+test('session identity isolation and logout invalidate session cookie',async()=>{
+ const db=new DatabaseSync(':memory:');
+ try {
+  const deliveries=new Map();
+  const options={database:db,baseURL:'http://localhost:3000',secret:'synthetic-test-only-secret-not-for-production-123456789',emailAndPassword:{enabled:false},plugins:[emailOTP({disableSignUp:true,otpLength:6,expiresIn:300,allowedAttempts:3,async sendVerificationOTP({email,otp}){deliveries.set(email,otp);}})]};
+  await (await getMigrations(options)).runMigrations();
+  const auth=betterAuth(options);
+  const ctx=await auth.$context;
+  const emails=['alpha@example.invalid','beta@example.invalid'];
+  for(const email of emails) await ctx.internalAdapter.createUser({email,name:'Synthetic member',emailVerified:true});
+  const call=(path,body,cookie)=>auth.handler(new Request('http://localhost:3000/api/auth/'+path,{method:body===undefined?'GET':'POST',headers:{'content-type':'application/json',origin:'http://localhost:3000',...(cookie?{cookie}:{})},...(body===undefined?{}:{body:JSON.stringify(body)})}));
+  const cookies=[];
+  for(const email of emails){
+   assert.equal((await call('email-otp/send-verification-otp',{email,type:'sign-in'})).status,200);
+   const login=await call('sign-in/email-otp',{email,otp:deliveries.get(email)});
+   assert.equal(login.status,200);
+   const cookie=login.headers.get('set-cookie')?.split(';')[0];
+   assert.ok(cookie);
+   cookies.push(cookie);
+  }
+  for(let i=0;i<2;i++){
+   const response=await call('get-session',undefined,cookies[i]);
+   assert.equal(response.status,200);
+   assert.equal((await response.json()).user.email,emails[i]);
+  }
+  assert.equal((await call('sign-out',{},cookies[0])).status,200);
+  assert.equal(await (await call('get-session',undefined,cookies[0])).json(),null);
+  assert.equal((await (await call('get-session',undefined,cookies[1])).json()).user.email,emails[1]);
+ } finally {db.close();}
+});
