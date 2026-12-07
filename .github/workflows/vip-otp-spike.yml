@@ -1,4 +1,4 @@
-name: VIP OTP integration test
+name: VIP OTP SQLite integration test
 on:
   push:
     branches: [feature/vip-rewards]
@@ -23,7 +23,7 @@ jobs:
           mkdir vip-otp-spike
           cd vip-otp-spike
           npm init -y
-          npm install --save-exact --ignore-scripts better-auth@1.7.29 miniflare@4.20260730.0
+          npm install --save-exact --ignore-scripts better-auth@1.7.29
           npm audit --omit=dev --audit-level=high
-          cp "$GITHUB_WORKSPACE/vip-development/otp-spike/email-otp.test.mjs" .
-          node --test email-otp.test.mjs
+          cp "$GITHUB_WORKSPACE/vip-development/otp-spike/sqlite-otp.test.mjs" .
+          node --test sqlite-otp.test.mjs
